@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 3. Path Variable Hardening (ID Poisoning Guard)
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Auth helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // 2. Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'xp', 'streak']) &&
+             data.keys().size() <= 10 &&
+             data.uid == request.auth.uid &&
+             data.email is string &&
+             data.xp is int &&
+             data.streak is int;
+    }
+
+    function isValidProgress(data) {
+      return data.keys().hasAll(['userId', 'lessonId', 'status']) &&
+             data.userId == request.auth.uid &&
+             data.status in ['not_started', 'in_progress', 'completed'];
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['role', 'content', 'timestamp']) &&
+             data.role in ['user', 'assistant', 'system'];
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. The Master Gate (User Profile)
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) &&
+                      request.resource.data.diff(resource.data).affectedKeys().hasAny(['xp', 'streak', 'lastActive', 'level', 'badges', 'displayName', 'photoURL']);
+      
+      // Progress subcollection
+      match /progress/{lessonId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidProgress(request.resource.data);
+      }
+
+      // Chat history subcollection
+      match /chatHistory/{messageId} {
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMessage(request.resource.data);
+      }
+    }
+
+    // 7. System-Only (Lessons: Public Read, No Write)
+    match /lessons/{lessonId} {
+      allow read: if isSignedIn();
+    }
+  }
+}

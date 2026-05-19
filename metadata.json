@@ -1,0 +1,6 @@
+{
+  "name": "DeutschFlow",
+  "description": "A comprehensive German language learning app with interactive lessons, an AI tutor, and gamified progress tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
